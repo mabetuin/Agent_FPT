@@ -85,7 +85,7 @@ footer{padding:16px 20px 30px;color:var(--mut);font-size:13px}
 <h2>Longueur par commune</h2>
 <div class="cb" id="cb"></div>
 </section>
-<footer><div>Géocodage : Base Adresse Nationale (api-adresse.data.gouv.fr). Les adresses sans numéro sont placées au centre de la voie ou du lieu-dit (position approximative, indiquée dans la fiche). Les immeubles partageant la même position (Montée du Noirmont, Pagnoz) sont légèrement écartés pour rester cliquables. Contours des communes : france-geojson. Fond de carte en ligne : © OpenStreetMap / Esri, selon la disponibilité.</div></footer>
+<footer><div>Géocodage : Base Adresse Nationale (api-adresse.data.gouv.fr). Les adresses sans numéro sont placées au centre de la voie ou du lieu-dit (position approximative, indiquée dans la fiche). Les immeubles partageant la même position (Montée du Noirmont, Pagnoz) sont légèrement écartés pour rester cliquables. Contours des communes : france-geojson. Fonds de carte en ligne : CARTO (données © contributeurs OpenStreetMap) et Esri, utilisables depuis n'importe quel navigateur, y compris en ouvrant le fichier en local.</div></footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 {
@@ -103,8 +103,12 @@ Object.values(groups).forEach(g=>{if(g.length<2)return;g.forEach((d,i)=>{const a
 D.forEach(d=>{d.z=zoneOf(d);d.plat=d.plat??d.lat;d.plon=d.plon??d.lon});
 
 const map=L.map('map',{zoomSnap:.25,preferCanvas:false}).setView([46.75,5.75],9);
-const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
-const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri'});
+// Fournisseurs de tuiles utilisables hors de tout site web (fichier ouvert localement, tous navigateurs) :
+// les serveurs tile.openstreetmap.org refusent ces accès (règles d'usage OSM), on ne les utilise donc pas.
+const attrOSM='© <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>';
+const osm=L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:20,attribution:attrOSM+' © <a href="https://carto.com/attributions">CARTO</a>'});
+const topo=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri, HERE, Garmin, '+attrOSM});
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri, Maxar, Earthstar Geographics'});
 const codes=new Set(D.map(d=>d.insee));
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const comLayer=L.geoJSON(COM,{style:f=>codes.has(f.properties.c)?{color:'#1240e0',weight:1.2,fillColor:'#1240e0',fillOpacity:.13}:{color:'#8c96b5',weight:.5,fillColor:css('--com')||'#fff',fillOpacity:.75},
@@ -112,9 +116,11 @@ const comLayer=L.geoJSON(COM,{style:f=>codes.has(f.properties.c)?{color:'#1240e0
 const depLayer=L.geoJSON(DEP,{style:{color:'#0b0f1a',weight:2.2,fill:false},interactive:false}).addTo(map);
 const none=L.layerGroup().addTo(map);osm.addTo(map);
 let tilesOk=false;
-osm.on('tileload',()=>{if(tilesOk)return;tilesOk=true;comLayer.eachLayer(l=>{if(!codes.has(l.feature.properties.c))l.setStyle({fillOpacity:0,weight:.4})})});
-osm.once('tileerror',()=>{if(!tilesOk){map.removeLayer(osm)}});
-L.control.layers({'Communes (vectoriel)':none,'OpenStreetMap':osm,'Satellite':sat},{'Communes':comLayer,'Limite du département':depLayer},{collapsed:true}).addTo(map);
+const fondTransparent=t=>comLayer.eachLayer(l=>{if(!codes.has(l.feature.properties.c))l.setStyle(t?{fillOpacity:0,weight:.4}:{fillOpacity:.75,weight:.5})});
+[osm,topo,sat].forEach(t=>t.on('tileload',()=>{if(!tilesOk){tilesOk=true;fondTransparent(true)}}));
+osm.once('tileerror',()=>{if(!tilesOk)map.removeLayer(osm)});
+map.on('baselayerchange',e=>{if(e.layer===none){tilesOk=false;fondTransparent(false)}else if(tilesOk)fondTransparent(true)});
+L.control.layers({'Communes seules':none,'Plan (CARTO / OpenStreetMap)':osm,'Topographique (Esri)':topo,'Satellite (Esri)':sat},{'Communes':comLayer,'Limite du département':depLayer},{collapsed:true}).addTo(map);
 L.control.scale({imperial:false}).addTo(map);
 
 const mk={};
